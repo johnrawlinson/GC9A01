@@ -2,6 +2,7 @@ add_compile_definitions()
 add_library(GC9A01Lib INTERFACE)
 target_sources(GC9A01Lib INTERFACE
 ${CMAKE_CURRENT_LIST_DIR}/GC9A01.cpp
+${CMAKE_CURRENT_LIST_DIR}/CEye.cpp
 )
 
 target_include_directories(GC9A01Lib INTERFACE

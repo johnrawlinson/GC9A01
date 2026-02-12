@@ -229,8 +229,10 @@ public:
   void begin(void);
   void setAddrWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
   void setScrollArea(uint16_t topFixedArea, uint16_t bottomFixedArea);
+  void scrollOff();
+  void dispOnOff(bool bOn);
   void scroll(uint16_t pixels);
-  void pushColor(uint16_t color);
+  void pushColor(uint16_t color, bool isContinue);
   void pushColors(uint16_t *data, uint8_t len, bool first);
   void drawImage(const uint8_t *img, uint16_t x, uint16_t y, uint16_t w, uint16_t h);
   void drawImage(const uint8_t *img, uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t zero_colour);

@@ -48,6 +48,16 @@ static const uint16_t s_Colour_Palette[] = {
     GC9A01A_GREENYELLOW,
     GC9A01A_PINK};
 
+
+
+/*
+Bit 7 (MY): Row Address Order (Mirror Y)
+Bit 6 (MX): Column Address Order (Mirror X)
+Bit 5 (MV): Row/Column Exchange (Rotation)
+Bit 4 (ML): Vertical Refresh Order
+Bit 3 (RGB): RGB/BGR Color Order (0=RGB, 1=BGR)
+Bit 2 (MH): Horizontal Refresh Order 
+*/
 #define MADCTL_MY 0x80  ///< Bottom to top
 #define MADCTL_MX 0x40  ///< Right to left
 #define MADCTL_MV 0x20  ///< Reverse Mode
@@ -55,6 +65,11 @@ static const uint16_t s_Colour_Palette[] = {
 #define MADCTL_RGB 0x00 ///< Red-Green-Blue pixel order
 #define MADCTL_BGR 0x08 ///< Blue-Green-Red pixel order
 #define MADCTL_MH 0x04  ///< LCD refresh right to left
+
+#define COLOR_MODE          0x3A
+#define COLOR_MODE__12_BIT  0x03
+#define COLOR_MODE__16_BIT  0x05
+#define COLOR_MODE__18_BIT  0x06
 
 
 GC9A01::GC9A01(spi_inst_t *spiinst, int8_t cs, int8_t dc, int8_t mosi,
@@ -114,12 +129,15 @@ void GC9A01::writecommand(uint8_t c)
   // DC high is data, low is command
   gpio_put(m_dc, false);
   spiwrite(c);
+  gpio_put(m_dc, true);
+  //printf("Write command %x\n", c);
 }
 
 void GC9A01::writedata(uint8_t c)
 {
   gpio_put(m_dc, true);
   spiwrite(c);
+  //printf("Write data %x\n", c);
 }
 
 void GC9A01::writedata(const uint8_t * buff, unsigned int len)
@@ -156,81 +174,250 @@ void GC9A01::begin(void)
     sleep_ms(150);
   }
 
-// clang-format off
-// Initialization sequence came from some early code provided by the
-// manufacturer. Many of these registers are undocumented, some might
-// be unnecessary, just playing along...
-static const uint8_t initcmd[] = {
-  GC9A01A_INREGEN2, 0,
-  0xEB, 1, 0x14, // ?
-  GC9A01A_INREGEN1, 0,
-  GC9A01A_INREGEN2, 0,
-  0xEB, 1, 0x14, // ?
-  0x84, 1, 0x40, // ?
-  0x85, 1, 0xFF, // ?
-  0x86, 1, 0xFF, // ?
-  0x87, 1, 0xFF, // ?
-  0x88, 1, 0x0A, // ?
-  0x89, 1, 0x21, // ?
-  0x8A, 1, 0x00, // ?
-  0x8B, 1, 0x80, // ?
-  0x8C, 1, 0x01, // ?
-  0x8D, 1, 0x01, // ?
-  0x8E, 1, 0xFF, // ?
-  0x8F, 1, 0xFF, // ?
-  0xB6, 2, 0x00, 0x00, // ?
-  GC9A01A_MADCTL, 1, MADCTL_MX | MADCTL_BGR,
-  GC9A01A_COLMOD, 1, 0x05,
-  0x90, 4, 0x08, 0x08, 0x08, 0x08, // ?
-  0xBD, 1, 0x06, // ?
-  0xBC, 1, 0x00, // ?
-  0xFF, 3, 0x60, 0x01, 0x04, // ?
-  GC9A01A1_POWER2, 1, 0x13,
-  GC9A01A1_POWER3, 1, 0x13,
-  GC9A01A1_POWER4, 1, 0x22,
-  0xBE, 1, 0x11, // ?
-  0xE1, 2, 0x10, 0x0E, // ?
-  0xDF, 3, 0x21, 0x0c, 0x02, // ?
-  GC9A01A_GAMMA1, 6, 0x45, 0x09, 0x08, 0x08, 0x26, 0x2A,
-  GC9A01A_GAMMA2, 6, 0x43, 0x70, 0x72, 0x36, 0x37, 0x6F,
-  GC9A01A_GAMMA3, 6, 0x45, 0x09, 0x08, 0x08, 0x26, 0x2A,
-  GC9A01A_GAMMA4, 6, 0x43, 0x70, 0x72, 0x36, 0x37, 0x6F,
-  0xED, 2, 0x1B, 0x0B, // ?
-  0xAE, 1, 0x77, // ?
-  0xCD, 1, 0x63, // ?
-  // Unsure what this line (from manufacturer's boilerplate code) is
-  // meant to do, but users reported issues, seems to work OK without:
-  //0x70, 9, 0x07, 0x07, 0x04, 0x0E, 0x0F, 0x09, 0x07, 0x08, 0x03, // ?
-  GC9A01A_FRAMERATE, 1, 0x34,
-  0x62, 12, 0x18, 0x0D, 0x71, 0xED, 0x70, 0x70, // ?
-            0x18, 0x0F, 0x71, 0xEF, 0x70, 0x70,
-  0x63, 12, 0x18, 0x11, 0x71, 0xF1, 0x70, 0x70, // ?
-            0x18, 0x13, 0x71, 0xF3, 0x70, 0x70,
-  0x64, 7, 0x28, 0x29, 0xF1, 0x01, 0xF1, 0x00, 0x07, // ?
-  0x66, 10, 0x3C, 0x00, 0xCD, 0x67, 0x45, 0x45, 0x10, 0x00, 0x00, 0x00, // ?
-  0x67, 10, 0x00, 0x3C, 0x00, 0x00, 0x00, 0x01, 0x54, 0x10, 0x32, 0x98, // ?
-  0x74, 7, 0x10, 0x85, 0x80, 0x00, 0x00, 0x4E, 0x00, // ?
-  0x98, 2, 0x3e, 0x07, // ?
-  GC9A01A_TEON, 0,
-  GC9A01A_INVON, 0,
-  GC9A01A_SLPOUT, 0x80, // Exit sleep
-  GC9A01A_DISPON, 0x80, // Display on
-  0x00                  // End of list
-};
-
-  uint8_t cmd, x, numArgs;
-  const uint8_t *addr = initcmd;
-  while ((cmd = *addr++) > 0) {
-    x = *addr++;
-    numArgs = x & 0x7F;
-    //sendCommand(cmd, addr, numArgs);
-    writecommand(cmd);
-    writedata(addr, numArgs);
-    addr += numArgs;
-    if (x & 0x80)
-      sleep_ms(150);
-  }
-
+//
+// Lifted directly from the Arduino example
+//
+    writecommand(0xEF);
+    
+    writecommand(0xEB);
+    writedata(0x14);
+    
+    writecommand(0xFE);
+    writecommand(0xEF);
+    
+    writecommand(0xEB);
+    writedata(0x14);
+    
+    writecommand(0x84);
+    writedata(0x40);
+    
+    writecommand(0x85);
+    writedata(0xFF);
+    
+    writecommand(0x86);
+    writedata(0xFF);
+    
+    writecommand(0x87);
+    writedata(0xFF);
+    
+    writecommand(0x88);
+    writedata(0x0A);
+    
+    writecommand(0x89);
+    writedata(0x21);
+    
+    writecommand(0x8A);
+    writedata(0x00);
+    
+    writecommand(0x8B);
+    writedata(0x80);
+    
+    writecommand(0x8C);
+    writedata(0x01);
+    
+    writecommand(0x8D);
+    writedata(0x01);
+    
+    writecommand(0x8E);
+    writedata(0xFF);
+    
+    writecommand(0x8F);
+    writedata(0xFF);
+    
+    
+    writecommand(0xB6);
+    writedata(0x00);
+    writedata(0x00);
+    
+    writecommand(0x36);
+    
+#if ORIENTATION == 0
+    writedata(0x18);
+#elif ORIENTATION == 1
+    writedata(0x28);
+#elif ORIENTATION == 2
+    writedata(0x48);
+#else
+    writedata(0x88);
+#endif
+    
+    writecommand(COLOR_MODE);
+    writedata(COLOR_MODE__16_BIT);
+    
+    writecommand(0x90);
+    writedata(0x08);
+    writedata(0x08);
+    writedata(0x08);
+    writedata(0x08);
+    
+    writecommand(0xBD);
+    writedata(0x06);
+    
+    writecommand(0xBC);
+    writedata(0x00);
+    
+    writecommand(0xFF);
+    writedata(0x60);
+    writedata(0x01);
+    writedata(0x04);
+    
+    writecommand(0xC3);
+    writedata(0x13);
+    writecommand(0xC4);
+    writedata(0x13);
+    
+    writecommand(0xC9);
+    writedata(0x22);
+    
+    writecommand(0xBE);
+    writedata(0x11);
+    
+    writecommand(0xE1);
+    writedata(0x10);
+    writedata(0x0E);
+    
+    writecommand(0xDF);
+    writedata(0x21);
+    writedata(0x0c);
+    writedata(0x02);
+    
+    writecommand(0xF0);
+    writedata(0x45);
+    writedata(0x09);
+    writedata(0x08);
+    writedata(0x08);
+    writedata(0x26);
+    writedata(0x2A);
+    
+    writecommand(0xF1);
+    writedata(0x43);
+    writedata(0x70);
+    writedata(0x72);
+    writedata(0x36);
+    writedata(0x37);
+    writedata(0x6F);
+    
+    writecommand(0xF2);
+    writedata(0x45);
+    writedata(0x09);
+    writedata(0x08);
+    writedata(0x08);
+    writedata(0x26);
+    writedata(0x2A);
+    
+    writecommand(0xF3);
+    writedata(0x43);
+    writedata(0x70);
+    writedata(0x72);
+    writedata(0x36);
+    writedata(0x37);
+    writedata(0x6F);
+    
+    writecommand(0xED);
+    writedata(0x1B);
+    writedata(0x0B);
+    
+    writecommand(0xAE);
+    writedata(0x77);
+    
+    writecommand(0xCD);
+    writedata(0x63);
+    
+    writecommand(0x70);
+    writedata(0x07);
+    writedata(0x07);
+    writedata(0x04);
+    writedata(0x0E);
+    writedata(0x0F);
+    writedata(0x09);
+    writedata(0x07);
+    writedata(0x08);
+    writedata(0x03);
+    
+    writecommand(0xE8);
+    writedata(0x34);
+    
+    writecommand(0x62);
+    writedata(0x18);
+    writedata(0x0D);
+    writedata(0x71);
+    writedata(0xED);
+    writedata(0x70);
+    writedata(0x70);
+    writedata(0x18);
+    writedata(0x0F);
+    writedata(0x71);
+    writedata(0xEF);
+    writedata(0x70);
+    writedata(0x70);
+    
+    writecommand(0x63);
+    writedata(0x18);
+    writedata(0x11);
+    writedata(0x71);
+    writedata(0xF1);
+    writedata(0x70);
+    writedata(0x70);
+    writedata(0x18);
+    writedata(0x13);
+    writedata(0x71);
+    writedata(0xF3);
+    writedata(0x70);
+    writedata(0x70);
+    
+    writecommand(0x64);
+    writedata(0x28);
+    writedata(0x29);
+    writedata(0xF1);
+    writedata(0x01);
+    writedata(0xF1);
+    writedata(0x00);
+    writedata(0x07);
+    
+    writecommand(0x66);
+    writedata(0x3C);
+    writedata(0x00);
+    writedata(0xCD);
+    writedata(0x67);
+    writedata(0x45);
+    writedata(0x45);
+    writedata(0x10);
+    writedata(0x00);
+    writedata(0x00);
+    writedata(0x00);
+    
+    writecommand(0x67);
+    writedata(0x00);
+    writedata(0x3C);
+    writedata(0x00);
+    writedata(0x00);
+    writedata(0x00);
+    writedata(0x01);
+    writedata(0x54);
+    writedata(0x10);
+    writedata(0x32);
+    writedata(0x98);
+    
+    writecommand(0x74);
+    writedata(0x10);
+    writedata(0x85);
+    writedata(0x80);
+    writedata(0x00);
+    writedata(0x00);
+    writedata(0x4E);
+    writedata(0x00);
+    
+    writecommand(0x98);
+    writedata(0x3e);
+    writedata(0x07);
+    
+    writecommand(0x35);
+    writecommand(0x21);
+    
+    writecommand(0x11);
+    sleep_ms(120);
+    writecommand(0x29);
+    sleep_ms(20);
 }
 
 void GC9A01::setScrollArea(uint16_t topFixedArea, uint16_t bottomFixedArea)
@@ -251,6 +438,23 @@ void GC9A01::scroll(uint16_t pixels)
   writedata(pixels);
 }
 
+void GC9A01::scrollOff()
+{
+  writecommand(GC9A01A_NORON);
+}
+
+void GC9A01::dispOnOff(bool bOn)
+{
+  if (bOn)
+  {
+    writecommand(GC9A01A_DISPON);
+  }
+  else
+  {
+    writecommand(GC9A01A_DISPOFF);
+  }
+}
+
 void GC9A01::setAddrWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1)
 {
 
@@ -263,10 +467,10 @@ void GC9A01::setAddrWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1)
   writecommand(GC9A01A_RASET); // Row addr set
   writedata(y0 >> 8);
   writedata(y0 & 0xff); // YSTART
-  writedata(y1 >> 8);
-  writedata(y1 & 0xff); // YEND
+  writedata((((y1-y0)*2)+y0) >> 8);
+  writedata((((y1-y0)*2)+y0) & 0xff); // YEND
 
-  writecommand(GC9A01A_RAMWR); // write to RAM
+  //writecommand(GC9A01A_RAMWR); // write to RAM
 }
 
 void GC9A01::drawImage(const uint8_t *img, uint16_t x, uint16_t y, uint16_t w, uint16_t h)
@@ -290,130 +494,80 @@ void GC9A01::drawImage(const uint8_t *img, uint16_t x, uint16_t y, uint16_t w, u
   // uint8_t hi = color >> 8, lo = color;
 
   gpio_put(m_dc, true);
-
-#ifdef ILI9844_8COLOUR
-
   uint8_t linebuff[w + 1];
   uint8_t pixels = w * h;
   // uint16_t count = 0;
   uint32_t count = 0;
-  for (uint16_t i = 0; i < h; i++)
-  {
-    uint16_t pixcount = 0;
-    for (uint16_t o = 0; o < w; o+=2)
-    {
-      uint8_t b1 = img[count];
-      count+=2;
-
-      // In 8bit colour mode the GC9A01 packs two pixels of 3bit (RGB)
-      // into each byte sent to the device.
-      // RRRGGGBB
-      //   RGBRGB
-      linebuff[pixcount] = 0;
-      linebuff[pixcount] |= (0x20 & (b1 >> 2)); // R
-      linebuff[pixcount] |= (0x10 & (b1 >> 0)); // G
-      linebuff[pixcount] |= (0x08 & (b1 << 2)); // B
-
-      if (b1 & 0x80)
-      {
-        linebuff[pixcount] |= (0x04 & (b1 >> 4)); // R
-      }
-      if (b1 & 0x10)
-      {
-        linebuff[pixcount] |= (0x02 & (b1 >> 2)); // G
-      }
-      if (b1 & 0x02)
-      {
-        linebuff[pixcount] |= (0x01 & (b1 >> 0)); // B
-      }
-      pixcount++;
-    } // for row
-
-    spiwrite (linebuff, w/2);
-
-  } // for col
-#else
-  uint8_t linebuff[w * 3 + 1];
-  uint16_t pixels = w * h;
-  // uint16_t count = 0;
-  uint32_t count = 0;
+  writecommand(GC9A01A_RAMWR);
   for (uint16_t i = 0; i < h; i++)
   {
     uint16_t pixcount = 0;
     for (uint16_t o = 0; o < w; o++)
     {
-      uint8_t b1 = img[count];
+      uint8_t color_index = img[count];
       count++;
-      linebuff[pixcount] = b1 & 0xE0;
-      pixcount++;
-      linebuff[pixcount] = (b1 << 3) & 0xE0;
-      pixcount++;
-      linebuff[pixcount] = (b1 << 5) & 0xE0;
+
+      if (color_index == zero_colour)
+      {
+        write16BitColor(GC9A01A_WHITE);
+      }
+      else
+      {
+        write16BitColor(GC9A01A_BLACK);
+      }
+
       pixcount++;
     } // for row
-
-    spiwrite (linebuff, w * 3);
-
   } // for col
-#endif
+
 }
 
-void GC9A01::pushColor(uint16_t color)
+void GC9A01::pushColor(uint16_t color, bool isContinue)
 {
-  gpio_put(m_dc, true);
+  gpio_put(m_dc, false);
 
   // spiwrite(color >> 8);
   // spiwrite(color);
   // spiwrite(0); // added for 24 bit
+  if (isContinue)
+  {
+    //writecommand(GC9A01A_CONTINUE);
+  }
+  else
+  {
+    writecommand(GC9A01A_RAMWR);
+  }
   write16BitColor(color);
 }
 
 void GC9A01::pushColors(uint16_t *data, uint8_t len, bool first)
 {
   uint16_t color;
-  uint8_t buff[len * 3 + 1];
-  uint16_t count = 0;
   uint8_t lencount = len;
 
   if (first == true)
   { // Issue GRAM write command only on first call
     gpio_put(m_dc, true);
   }
+  bool isContinue = false;
   while (lencount--)
   {
     color = *data++;
-    buff[count] = (((color & 0xF800) >> 11) * 255) / 31;
-    count++;
-    buff[count] = (((color & 0x07E0) >> 5) * 255) / 63;
-    count++;
-    buff[count] = ((color & 0x001F) * 255) / 31;
-    count++;
-  }
-
-  for (uint16_t b = 0; b < len * 3; b++)
-  {
-    spiwrite(buff[b]);
+    pushColor(color, isContinue);
+    isContinue = true;
   }
 }
 
 void GC9A01::write16BitColor(uint16_t color)
 {
-  uint8_t r = (color & 0xF800) >> 11;
-  uint8_t g = (color & 0x07E0) >> 5;
-  uint8_t b = color & 0x001F;
-
-  r = (r * 255) / 31;
-  g = (g * 255) / 63;
-  b = (b * 255) / 31;
-
-  spiwrite(r);
-  spiwrite(g);
-  spiwrite(b);
+  gpio_put(m_dc, true);
+  spiwrite((color >> 8) & 0xff);
+  spiwrite(color & 0xff);
 }
 
 void GC9A01::write8BitColor(uint8_t color)
 {
-  spiwrite(color);
+  writedata(color);
 }
 
 void  GC9A01::drawPixel(int16_t x, int16_t y, uint16_t color)
@@ -424,16 +578,8 @@ void  GC9A01::drawPixel(int16_t x, int16_t y, uint16_t color)
 
   setAddrWindow(x, y, x + 1, y + 1);
 
-  gpio_put(m_dc, true);
+  pushColor(color, false);
 
-  // spiwrite(color >> 8);
-  // spiwrite(color);
-  // spiwrite(0); // added for 24 bit
-#ifdef ILI9844_8COLOUR
-  write8BitColor(color);
-#else
-  write16BitColor(color);
-#endif
 }
 
 void  GC9A01::drawPixel(int16_t x, int16_t y, uint8_t color)
@@ -442,28 +588,12 @@ void  GC9A01::drawPixel(int16_t x, int16_t y, uint8_t color)
   // This is the virtual override for ERMCH1115_graphics that uses an 8 bit value for colour
   // We'll map this to a 16bit value in a palette for this GC9A01 class
   //
-#ifdef ILI9844_8COLOUR
 
-    if ((x < 0) || (x >= m_width) || (y < 0) || (y >= m_height))
-      return;
-
-    setAddrWindow(x, y, x + 1, y + 1);
-
-    gpio_put(m_dc, true);
-
-    uint8_t data[2];
-    data[0] = color;
-    spiwrite(data, 1);
-
-    //write8BitColor(color);
-
-#else
   if (color < (sizeof(s_Colour_Palette) / sizeof(uint16_t)))
   {
     uint16_t sixteenbitcolour = s_Colour_Palette[color];
     drawPixel (x, y, sixteenbitcolour);
   }
-#endif
 }
 
 // Draw a rectangle
@@ -548,7 +678,8 @@ void GC9A01::drawFastHLine(int16_t x, int16_t y, int16_t w,
 
 void GC9A01::fillScreen(uint16_t color)
 {
-  fillRect(0, 0, m_width, m_height, color);
+  //fillRect(0, 0, m_width, m_height, color);
+  fillRect(0, 0, 240, 480, color);
 }
 
 // fill a rectangle
@@ -559,15 +690,17 @@ void GC9A01::fillRect(int16_t x, int16_t y, int16_t w, int16_t h,
   // rudimentary clipping (drawChar w/big text requires this)
   if ((x >= m_width) || (y >= m_height))
     return;
+/*
   if ((x + w - 1) >= m_width)
     w = m_width - x;
   if ((y + h - 1) >= m_height)
     h = m_height - y;
+*/
 
   setAddrWindow(x, y, x + w - 1, y + h - 1);
 
   gpio_put(m_dc, true);
-  printf("Start\n\r");
+  bool isFirst = true;
   for (y = h; y > 0; y--)
   {
     for (x = w; x > 0; x--)
@@ -575,16 +708,20 @@ void GC9A01::fillRect(int16_t x, int16_t y, int16_t w, int16_t h,
       // spiwrite(hi);
       // spiwrite(lo);
       // spiwrite(0); // added for 24 bit
-#ifdef ILI9844_8COLOUR
-      write8BitColor(color);
-      x--;
-#else
+      if (isFirst)
+      {
+        writecommand(GC9A01A_RAMWR);
+        isFirst = false;
+      }
+      else
+      {
+        //writecommand(GC9A01A_CONTINUE);
+      }
       write16BitColor(color);
-#endif
+      x--;
     }
 
   }
-  printf("End\n\r");
 }
 
 // Pass 8-bit (each) R,G,B, get back 16-bit packed color
@@ -593,23 +730,21 @@ uint16_t GC9A01::color565(uint8_t r, uint8_t g, uint8_t b)
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
 
-#define MADCTL_MY 0x80
-#define MADCTL_MX 0x40
-#define MADCTL_MV 0x20
-#define MADCTL_ML 0x10
-#define MADCTL_RGB 0x00
-#define MADCTL_BGR 0x08
-#define MADCTL_MH 0x04
-
 void GC9A01::setRotation(uint8_t m)
 {
 
   writecommand(GC9A01A_MADCTL);
+/*
+  writedata(m);
+    m_width = GC9A01A_TFTWIDTH;
+    m_height = GC9A01A_TFTHEIGHT;
+  return;
+*/
   m_rotation = m % 4; // can't be higher than 3
   switch (m_rotation)
   {
   case 0:
-    writedata(MADCTL_MX | MADCTL_BGR);
+    writedata(MADCTL_ML | MADCTL_BGR);
     m_width = GC9A01A_TFTWIDTH;
     m_height = GC9A01A_TFTHEIGHT;
     break;
@@ -619,12 +754,11 @@ void GC9A01::setRotation(uint8_t m)
     m_height = GC9A01A_TFTWIDTH;
     break;
   case 2:
-    writedata(MADCTL_MY | MADCTL_BGR);
-    m_width = GC9A01A_TFTWIDTH;
+    writedata(MADCTL_MX | MADCTL_BGR);
     m_height = GC9A01A_TFTHEIGHT;
     break;
   case 3:
-    writedata(MADCTL_MX | MADCTL_MY | MADCTL_MV | MADCTL_BGR);
+    writedata(MADCTL_MX | MADCTL_MV | MADCTL_ML | MADCTL_BGR);
     m_width = GC9A01A_TFTHEIGHT;
     m_height = GC9A01A_TFTWIDTH;
     break;
